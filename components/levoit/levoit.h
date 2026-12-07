@@ -99,6 +99,9 @@ class Levoit : public Component, public uart::UARTDevice, public LevoitHost, pub
   }
   void set_used_cadr(uint32_t value) { this->device_.set_used_cadr(value); }
   void set_total_runtime(uint32_t value) { this->device_.set_total_runtime(value); }
+  void select_filter_slot(uint8_t slot) { this->device_.select_filter_slot(slot); }
+  uint8_t get_active_filter_slot() const { return this->device_.get_active_filter_slot(); }
+  void reset_active_filter_stats() { this->device_.reset_active_filter_stats(); }
   uint8_t get_dry_level_preference() const { return this->device_.get_dry_level_preference(); }
   void set_dry_level_preference(uint8_t level) { this->device_.set_dry_level_preference(level); }
   // ---- and for YAML lambdas on the hub id, as before the split ----
@@ -157,7 +160,7 @@ class Levoit : public Component, public uart::UARTDevice, public LevoitHost, pub
     uint32_t hash{0};
     ESPPreferenceObject pref;
   };
-  ExtraPref extra_prefs_[8];
+  ExtraPref extra_prefs_[32];
   ESPPreferenceObject *pref_for_(const char *key);
   // helper to convert enum to index
   static constexpr uint8_t st_idx_(SwitchType t) { return (uint8_t)t; }

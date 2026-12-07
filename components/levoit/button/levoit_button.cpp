@@ -31,14 +31,10 @@ namespace esphome
             {
             case ButtonType::RESET_FILTER_STATS:
             {
-                // Reset CADR usage and total runtime, persist via setters
-                this->parent_->set_used_cadr(0.0f);
-                this->parent_->set_total_runtime(0);
+                // Reset CADR usage and runtime only for the active filter slot
+                this->parent_->reset_active_filter_stats();
 
-                // Immediately publish updated filter life percent sensor and low binary sensor
-                this->parent_->publish_filter_stats_now();
-
-                ESP_LOGI(TAG, "Reset filter stats: used_cadr=0, total_runtime=0");
+                ESP_LOGI(TAG, "Reset active filter stats: filter_seconds=0, total_runtime=0");
                 if (this->parent_->has_mcu_filter_reset())
                 {
                     // Core200S: the MCU keeps a filter counter of its own that the

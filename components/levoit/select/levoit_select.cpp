@@ -83,6 +83,9 @@ namespace esphome
           // time, 2 at the set time once the filter wore by the set %
           this->traits.set_options({"Off", "Schedule", "Auto"});
           break;
+        case SelectType::FILTER_TYPE:
+          this->traits.set_options({"Original", "Toxin Absorber", "Pet Allergy", "Mold & Bacteria", "Smoke Remover"});
+          break;
         case SelectType::FAN_OPERATING_MODE_SELECT:
           if (parent_ && parent_->get_model() == ModelType::CORE200S)
             this->traits.set_options({"Manual", "Sleep"});

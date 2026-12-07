@@ -2222,6 +2222,70 @@ static void test_vitalpetpro_timer() {
   CHECK(rig.platform.last_with(0x1A, 0x50) == nullptr);
 }
 
+static bool near(float a, float b, float eps) {
+  return std::fabs(a - b) <= eps;
+}
+
+static void test_multi_filter_slots() {
+  FakePlatform shared_platform;
+  // Boot with slot 0 default, set 50% life and 90 minutes runtime
+  {
+    Rig rig("CORE300S");
+    rig.device.note_number_state(NumberType::FILTER_LIFETIME_MONTHS, 6);
+    rig.device.begin();
+    CHECK(rig.device.get_active_filter_slot() == 0);
+    rig.device.on_number_command(NumberType::FILTER_LIFE_OVERRIDE, 50.0f);
+    rig.device.set_total_runtime(90);
+    rig.device.publish_filter_stats_now();
+    CHECK(near(rig.host.sensors[SensorType::FILTER_LIFE_LEFT], 50.0f, 0.2f));
+    CHECK(near(rig.host.sensors[SensorType::FILTER_RUNTIME_HOURS], 1.5f, 0.05f));
+    CHECK(rig.host.sensors[SensorType::FILTER_USED_CADR] > 400000.0f);
+
+    // Switch to slot 2 ("Pet Allergy"): starts fresh at 100%, 0.0 h
+    rig.device.on_select_command(SelectType::FILTER_TYPE, 2);
+    CHECK(rig.device.get_active_filter_slot() == 2);
+    CHECK(rig.host.selects[SelectType::FILTER_TYPE] == 2);
+    CHECK(near(rig.host.sensors[SensorType::FILTER_LIFE_LEFT], 100.0f, 0.05f));
+    CHECK(near(rig.host.sensors[SensorType::FILTER_RUNTIME_HOURS], 0.0f, 0.01f));
+    CHECK(rig.host.sensors[SensorType::FILTER_USED_CADR] == 0.0f);
+
+    // Custom lifetime & override on slot 2 -> triggers Filter LED (<5%)
+    rig.device.on_number_command(NumberType::FILTER_LIFETIME_MONTHS, 3.0f);
+    rig.device.on_number_command(NumberType::FILTER_LIFE_OVERRIDE, 4.0f);
+    CHECK(rig.host.binaries[BinarySensorType::FILTER_LOW] == true);
+    CHECK(rig.platform.last_with(0xE2, 0xA5) != nullptr);
+    CHECK(rig.platform.last_with(0xE2, 0xA5)->size() >= 11 && rig.platform.last_with(0xE2, 0xA5)->back() == 0x01);
+
+    // Switch back to slot 0: preserves 50%, 1.5 h, and clears Filter LED
+    rig.device.on_select_command(SelectType::FILTER_TYPE, 0);
+    CHECK(near(rig.host.sensors[SensorType::FILTER_LIFE_LEFT], 50.0f, 0.2f));
+    CHECK(near(rig.host.sensors[SensorType::FILTER_RUNTIME_HOURS], 1.5f, 0.05f));
+    CHECK(rig.host.binaries[BinarySensorType::FILTER_LOW] == false);
+    CHECK(rig.platform.last_with(0xE2, 0xA5)->size() >= 11 && rig.platform.last_with(0xE2, 0xA5)->back() == 0x00);
+
+    // Scoped reset on slot 0 leaves slot 2 untouched
+    rig.device.reset_active_filter_stats();
+    CHECK(near(rig.host.sensors[SensorType::FILTER_LIFE_LEFT], 100.0f, 0.05f));
+    CHECK(near(rig.host.sensors[SensorType::FILTER_RUNTIME_HOURS], 0.0f, 0.01f));
+    rig.device.on_select_command(SelectType::FILTER_TYPE, 2);
+    CHECK(near(rig.host.sensors[SensorType::FILTER_LIFE_LEFT], 4.0f, 0.2f));
+    CHECK(rig.host.numbers[NumberType::FILTER_LIFETIME_MONTHS] == 3.0f);
+
+    shared_platform.prefs = rig.platform.prefs;
+  }
+
+  // Simulate reboot: active slot 2, 3 months, 4% life must restore
+  FakeHost reboot_host;
+  LevoitDevice reboot_dev(&reboot_host, &shared_platform);
+  reboot_dev.set_device_model("CORE300S");
+  reboot_dev.begin();
+  CHECK(reboot_dev.get_active_filter_slot() == 2);
+  CHECK(shared_platform.fire("filter_slot_init"));
+  CHECK(reboot_host.selects[SelectType::FILTER_TYPE] == 2);
+  CHECK(reboot_host.numbers[NumberType::FILTER_LIFETIME_MONTHS] == 3.0f);
+  CHECK(near(reboot_host.sensors[SensorType::FILTER_LIFE_LEFT], 4.0f, 0.2f));
+}
+
 int main() {
   test_superior_capture();
   test_superior_dry_controls_capture();
@@ -2257,6 +2321,7 @@ int main() {
   test_vitalpetpro_filter();
   test_vitalpetpro_timer();
   test_vitalpetpro_auto_clean();
+  test_multi_filter_slots();
   if (failures == 0)
     std::printf("levoit device core: all checks passed\n");
   return failures == 0 ? 0 : 1;

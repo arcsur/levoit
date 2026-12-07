@@ -89,6 +89,7 @@ namespace levoit
             WARM_LEVEL = 22,            // LV600S: retained warm mist level (0–3)
             AUTO_CLEAN_TIME = 23,       // Vital Pet Pro: auto clean time of day, minutes after midnight (ESP side; a time entity in ESPHome)
             AUTO_CLEAN_AFTER = 24,      // Vital Pet Pro: Auto: clean once this % of the filter is used since the last clean (ESP side)
+            FILTER_LIFE_OVERRIDE = 25,  // Active filter slot remaining % override (0-100)
         };
         // Note: indices 0-11 must stay stable (serialized to preferences)
         // NumberType aliases (flat namespace)
@@ -115,6 +116,7 @@ namespace levoit
         static constexpr NumberType AUTO_CLEAN_AFTER = NumberType::AUTO_CLEAN_AFTER;
         static constexpr NumberType QUIET_START = NumberType::QUIET_START;
         static constexpr NumberType QUIET_END = NumberType::QUIET_END;
+        static constexpr NumberType FILTER_LIFE_OVERRIDE = NumberType::FILTER_LIFE_OVERRIDE;
 
         enum class SensorType : uint8_t
         {
@@ -137,6 +139,8 @@ namespace levoit
             TVOC_LEVEL = 16,    // Vital Pet Pro: TVOC level 1–4 (status TLV 0x31)
             SELF_CLEAN_REMAINING = 17, // Vital Pet Pro: seconds left of the running self clean (status TLV 0x2F)
             AUTO_CLEAN_FILTER_USED = 18, // Vital Pet Pro: % of the filter used since the last self clean (ESP side)
+            FILTER_RUNTIME_HOURS = 19,   // Active filter slot accumulated fan-on runtime (hours)
+            FILTER_USED_CADR = 20,       // Active filter slot cumulative filtered air volume (m³)
         };
         // SensorType aliases (flat namespace)
         static constexpr SensorType AQI = SensorType::AQI;
@@ -158,6 +162,8 @@ namespace levoit
         static constexpr SensorType TVOC_LEVEL = SensorType::TVOC_LEVEL;
         static constexpr SensorType SELF_CLEAN_REMAINING = SensorType::SELF_CLEAN_REMAINING;
         static constexpr SensorType AUTO_CLEAN_FILTER_USED = SensorType::AUTO_CLEAN_FILTER_USED;
+        static constexpr SensorType FILTER_RUNTIME_HOURS = SensorType::FILTER_RUNTIME_HOURS;
+        static constexpr SensorType FILTER_USED_CADR = SensorType::FILTER_USED_CADR;
 
         enum class BinarySensorType : uint8_t {
             FILTER_LOW = 0,
@@ -241,6 +247,7 @@ namespace levoit
             DRY_LEVEL = 13,         // Superior 6000S: dry cycle level (Low / High)
             QUIET_TRIGGER = 14,     // Eleva 300X: quiet period trigger, Light (0) / Timer (1) (CMD 02 21 55 key 06)
             AUTO_CLEAN_MODE = 15,   // Vital Pet Pro: auto clean Off (0) / Schedule (1) / Auto (2), run by the ESP
+            FILTER_TYPE = 16,       // Active filter profile slot (0..4) persisted per slot in NVS
         };
         static constexpr SelectType AUTO_MODE = SelectType::AUTO_MODE;
         static constexpr SelectType SLEEP_MODE = SelectType::SLEEP_MODE;
@@ -259,6 +266,7 @@ namespace levoit
         static constexpr SelectType DRY_LEVEL = SelectType::DRY_LEVEL;
         static constexpr SelectType QUIET_TRIGGER = SelectType::QUIET_TRIGGER;
         static constexpr SelectType AUTO_CLEAN_MODE = SelectType::AUTO_CLEAN_MODE;
+        static constexpr SelectType FILTER_TYPE = SelectType::FILTER_TYPE;
 
 
 

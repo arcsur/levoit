@@ -220,12 +220,81 @@ namespace levoit
         {
             float filter_left = this->calculate_filter_life_left_percent();
             this->publish_sensor(SensorType::FILTER_LIFE_LEFT, filter_left);
+            this->publish_sensor(SensorType::FILTER_RUNTIME_HOURS, calc_runtime_hours(this->total_runtime_));
+            this->publish_sensor(SensorType::FILTER_USED_CADR, static_cast<float>(this->get_used_cadr()));
+            this->publish_number(NumberType::FILTER_LIFE_OVERRIDE, std::round(filter_left));
             this->publish_binary_sensor(BinarySensorType::FILTER_LOW, filter_left < 5.0f);
             this->push_filter_pct_if_changed(filter_left);
             this->sync_filter_led_(filter_left);
             if (this->model_ == ModelType::VITALPETPRO)
                 this->publish_sensor(SensorType::AUTO_CLEAN_FILTER_USED,
                                      std::round(this->petpro_filter_used_since_clean() * 10.0f) / 10.0f);
+        }
+
+        void LevoitDevice::select_filter_slot(uint8_t slot)
+        {
+            if (slot >= FILTER_SLOT_COUNT)
+            {
+                ESP_LOGW(TAG, "Invalid filter slot %u", (unsigned)slot);
+                return;
+            }
+            if (slot != this->active_filter_slot_)
+            {
+                // Flush outgoing slot state before switching
+                this->save_counters_(true);
+                platform_->save_u32(filter_slot_fmon_key(this->active_filter_slot_),
+                                    this->filter_slots_[this->active_filter_slot_].lifetime_months);
+
+                this->active_filter_slot_ = slot;
+                platform_->save_u32(PREF_ACTIVE_FILTER_SLOT, this->active_filter_slot_);
+
+                // Load incoming slot state
+                this->filter_seconds_ = this->filter_slots_[slot].filter_seconds;
+                this->total_runtime_ = this->filter_slots_[slot].runtime_minutes;
+                this->filter_carry_ = 0;
+                this->saved_filter_hours_ = this->filter_seconds_ / 3600;
+                this->saved_runtime_hours_ = this->total_runtime_ / 60;
+                if (this->autoclean_base_ > this->filter_seconds_)
+                {
+                    this->autoclean_base_ = this->filter_seconds_;
+                    platform_->save_u32(PREF_AUTO_CLEAN_BASE, this->autoclean_base_);
+                }
+            }
+            this->publish_select(SelectType::FILTER_TYPE, this->active_filter_slot_);
+            this->publish_number(NumberType::FILTER_LIFETIME_MONTHS,
+                                 static_cast<float>(this->filter_slots_[this->active_filter_slot_].lifetime_months));
+            this->publish_filter_stats_now();
+            ESP_LOGI(TAG, "Active filter slot: %u (%u s wear, %u min, %u months)",
+                     (unsigned)this->active_filter_slot_,
+                     (unsigned)this->filter_seconds_,
+                     (unsigned)this->total_runtime_,
+                     (unsigned)this->filter_slots_[this->active_filter_slot_].lifetime_months);
+        }
+
+        void LevoitDevice::set_filter_life_percent(float pct)
+        {
+            float clamped = std::max(0.0f, std::min(100.0f, pct));
+            float months = static_cast<float>(this->filter_slots_[this->active_filter_slot_].lifetime_months);
+            float state_months = 0.0f;
+            if (this->state_.get_number(NumberType::FILTER_LIFETIME_MONTHS, state_months) && state_months > 0.0f)
+                months = state_months;
+            const uint32_t new_seconds = calc_filter_seconds_from_percent(clamped, months);
+            if (clamped >= 100.0f)
+                this->total_runtime_ = 0;
+            this->set_filter_seconds(new_seconds);
+            this->publish_filter_stats_now();
+        }
+
+        void LevoitDevice::reset_active_filter_stats()
+        {
+            this->filter_seconds_ = 0;
+            this->filter_carry_ = 0;
+            this->total_runtime_ = 0;
+            this->autoclean_base_ = 0;
+            platform_->save_u32(PREF_AUTO_CLEAN_BASE, 0);
+            this->save_counters_(true);
+            this->publish_filter_stats_now();
+            ESP_LOGI(TAG, "Reset active filter slot %u counters", (unsigned)this->active_filter_slot_);
         }
 
         // ---- Vital Pet Pro auto clean ----
@@ -651,7 +720,17 @@ namespace levoit
                 break;
 
             case NumberType::FILTER_LIFETIME_MONTHS:
+            {
+                float clamped = std::max(1.0f, std::min(12.0f, std::round(value)));
+                this->filter_slots_[this->active_filter_slot_].lifetime_months = static_cast<uint8_t>(clamped);
+                platform_->save_u32(filter_slot_fmon_key(this->active_filter_slot_),
+                                    this->filter_slots_[this->active_filter_slot_].lifetime_months);
                 this->publish_filter_stats_now();
+                break;
+            }
+
+            case NumberType::FILTER_LIFE_OVERRIDE:
+                this->set_filter_life_percent(value);
                 break;
 
             default:
@@ -666,6 +745,12 @@ namespace levoit
             {
                 if (type == SelectType::FAN_OPERATING_MODE_SELECT)
                     lv600s_->fan_command(-1, -1, value);
+                return;
+            }
+            // Active filter profile slot: ESP-side setting, persisted per slot
+            if (type == SelectType::FILTER_TYPE)
+            {
+                this->select_filter_slot(static_cast<uint8_t>(value));
                 return;
             }
             // Vital Pet Pro auto clean: an ESP setting, saved, nothing to send
@@ -1010,30 +1095,71 @@ namespace levoit
             //https://docs.google.com/spreadsheets/d/17j6FZwvqHRFkGoH5996u5JdR7tk4_7fNuTxAK7kc4Fk/edit?gid=1612245341#gid=1612245341
             cadr = this->rated_cadr();
             
-            // Restore the counters. Firmware before #162 saved the wear in
-            // cubic metres; seed the seconds from that once, so no filter jumps
-            // back to 100 %.
-            uint32_t used_cadr = 0;
-            if (platform_->load_u32(PREF_FILTER_SECONDS, filter_seconds_)) {
-                ESP_LOGI(TAG, "Restored filter wear: %u s at full CADR (%u m³)",
-                         (unsigned)filter_seconds_, (unsigned)this->get_used_cadr());
-            } else if (platform_->load_u32(PREF_USED_CADR, used_cadr)) {
-                filter_seconds_ = (uint32_t)(((uint64_t) used_cadr * 3600 + cadr / 2) / cadr);
-                platform_->save_u32(PREF_FILTER_SECONDS, filter_seconds_);
-                ESP_LOGI(TAG, "Migrated filter wear: %u m³ -> %u s at full CADR",
-                         (unsigned)used_cadr, (unsigned)filter_seconds_);
-            } else {
-                filter_seconds_ = 0;
-                ESP_LOGI(TAG, "Initialized filter wear to 0");
+            // Restore multi-slot filter tracking (slot 0 preserves legacy NVS keys).
+            uint32_t saved_slot = 0;
+            if (platform_->load_u32(PREF_ACTIVE_FILTER_SLOT, saved_slot) && saved_slot < FILTER_SLOT_COUNT)
+                active_filter_slot_ = static_cast<uint8_t>(saved_slot);
+            else
+                active_filter_slot_ = 0;
+
+            float state_months = 0.0f;
+            const bool has_state_months =
+                this->state_.get_number(NumberType::FILTER_LIFETIME_MONTHS, state_months) &&
+                state_months >= 1.0f && state_months <= 12.0f;
+
+            for (uint8_t s = 0; s < FILTER_SLOT_COUNT; s++)
+            {
+                FilterSlotStats &slot = filter_slots_[s];
+                uint32_t sec = 0;
+                if (s == 0)
+                {
+                    uint32_t used_cadr = 0;
+                    if (platform_->load_u32(PREF_FILTER_SECONDS, sec))
+                    {
+                        slot.filter_seconds = sec;
+                    }
+                    else if (platform_->load_u32(PREF_USED_CADR, used_cadr))
+                    {
+                        slot.filter_seconds = calc_seconds_from_used_cadr(used_cadr, cadr);
+                        platform_->save_u32(PREF_FILTER_SECONDS, slot.filter_seconds);
+                        ESP_LOGI(TAG, "Migrated filter wear: %u m³ -> %u s at full CADR",
+                                 (unsigned)used_cadr, (unsigned)slot.filter_seconds);
+                    }
+                }
+                else if (platform_->load_u32(filter_slot_fsec_key(s), sec))
+                {
+                    slot.filter_seconds = sec;
+                }
+
+                uint32_t run = 0;
+                if (platform_->load_u32(filter_slot_frun_key(s), run))
+                    slot.runtime_minutes = run;
+
+                uint32_t mon = 0;
+                if (platform_->load_u32(filter_slot_fmon_key(s), mon) && mon >= 1 && mon <= 12)
+                    slot.lifetime_months = static_cast<uint8_t>(mon);
+                else if (s == 0 && has_state_months)
+                    slot.lifetime_months = static_cast<uint8_t>(std::lround(state_months));
+                else
+                    slot.lifetime_months = 6;
             }
-            if (platform_->load_u32(PREF_TOTAL_RUNTIME, total_runtime_)) {
-                ESP_LOGI(TAG, "Restored total_runtime: %u min", (unsigned)total_runtime_);
-            } else {
-                total_runtime_ = 0;
-                ESP_LOGI(TAG, "Initialized total_runtime to 0");
-            }
+
+            filter_seconds_ = filter_slots_[active_filter_slot_].filter_seconds;
+            total_runtime_ = filter_slots_[active_filter_slot_].runtime_minutes;
+            ESP_LOGI(TAG, "Restored active filter slot %u: %u s wear (%u m³), %u min, %u months",
+                     (unsigned)active_filter_slot_, (unsigned)filter_seconds_,
+                     (unsigned)this->get_used_cadr(), (unsigned)total_runtime_,
+                     (unsigned)filter_slots_[active_filter_slot_].lifetime_months);
+
             saved_filter_hours_ = filter_seconds_ / 3600;
             saved_runtime_hours_ = total_runtime_ / 60;
+
+            platform_->set_timeout("filter_slot_init", 500, [this]() {
+                this->publish_select(SelectType::FILTER_TYPE, this->active_filter_slot_);
+                this->publish_number(NumberType::FILTER_LIFETIME_MONTHS,
+                                     static_cast<float>(this->filter_slots_[this->active_filter_slot_].lifetime_months));
+                this->publish_filter_stats_now();
+            });
                                
             // Core models: the filter LED starts off, as the stock firmware
             // sends it once after boot (devices/levoit-core200s/README.md), and
@@ -1179,14 +1305,16 @@ namespace levoit
         // forced: a reset, a set, shutdown().
         void LevoitDevice::save_counters_(bool force)
         {
+            filter_slots_[active_filter_slot_].filter_seconds = filter_seconds_;
+            filter_slots_[active_filter_slot_].runtime_minutes = total_runtime_;
             const uint32_t filter_hours = filter_seconds_ / 3600;
             const uint32_t runtime_hours = total_runtime_ / 60;
             if (!force && filter_hours == saved_filter_hours_ && runtime_hours == saved_runtime_hours_)
                 return;
             saved_filter_hours_ = filter_hours;
             saved_runtime_hours_ = runtime_hours;
-            platform_->save_u32(PREF_FILTER_SECONDS, filter_seconds_);
-            platform_->save_u32(PREF_TOTAL_RUNTIME, total_runtime_);
+            platform_->save_u32(filter_slot_fsec_key(active_filter_slot_), filter_seconds_);
+            platform_->save_u32(filter_slot_frun_key(active_filter_slot_), total_runtime_);
         }
 
         uint32_t LevoitDevice::calculate_current_cadr_per_hour() const
@@ -1244,22 +1372,12 @@ namespace levoit
         {
             // The number entity restores the saved months into the state at
             // boot (note_number_state) and on every change (on_number_command).
-            float filter_lifetime_months;
-            if (!this->state_.get_number(NumberType::FILTER_LIFETIME_MONTHS, filter_lifetime_months))
-                return 100.0f;
+            float filter_lifetime_months = static_cast<float>(filter_slots_[active_filter_slot_].lifetime_months);
+            float state_months = 0.0f;
+            if (this->state_.get_number(NumberType::FILTER_LIFETIME_MONTHS, state_months) && state_months > 0.0f)
+                filter_lifetime_months = state_months;
 
-            // Seconds at full CADR the filter is good for: months of 30 days
-            const float capacity_seconds = filter_lifetime_months * 30.0f * 24.0f * 3600.0f;
-            if (capacity_seconds <= 0.0f)
-                return 100.0f;
-
-            float life_left_percent = 100.0f - ((float)filter_seconds_ / capacity_seconds * 100.0f);
-            if (life_left_percent < 0.0f)
-                life_left_percent = 0.0f;
-            if (life_left_percent > 100.0f)
-                life_left_percent = 100.0f;
-
-            return life_left_percent;
+            return calc_filter_life_percent(filter_seconds_, filter_lifetime_months);
         }
 
         /// @brief Once per main loop pass: LEDs, timers, CADR, filter life

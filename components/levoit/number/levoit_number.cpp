@@ -61,6 +61,10 @@ namespace esphome
           this->traits.set_mode(number::NumberMode::NUMBER_MODE_SLIDER);
           break;
 
+        case NumberType::FILTER_LIFE_OVERRIDE:
+          this->traits.set_mode(number::NumberMode::NUMBER_MODE_BOX);
+          break;
+
         case NumberType::FILTER_LIFETIME_MONTHS:
           this->traits.set_mode(number::NumberMode::NUMBER_MODE_SLIDER);
 

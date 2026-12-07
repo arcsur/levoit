@@ -43,6 +43,8 @@ TYPE_MAP = {
     "tvoc_level": SensorType.TVOC_LEVEL,
     "self_clean_remaining": SensorType.SELF_CLEAN_REMAINING,
     "auto_clean_filter_used": SensorType.AUTO_CLEAN_FILTER_USED,
+    "filter_runtime_hours": SensorType.FILTER_RUNTIME_HOURS,
+    "filter_used_cadr": SensorType.FILTER_USED_CADR,
 }
 
 TYPE_PROPS = {
@@ -141,6 +143,20 @@ TYPE_PROPS = {
         CONF_UNIT_OF_MEASUREMENT: "%",
         CONF_ACCURACY_DECIMALS: 1,
         CONF_ICON: "mdi:air-filter",
+    },
+    "filter_runtime_hours": {
+        CONF_DEVICE_CLASS: "duration",
+        CONF_UNIT_OF_MEASUREMENT: "h",
+        CONF_ACCURACY_DECIMALS: 1,
+        CONF_ICON: "mdi:clock-outline",
+        CONF_STATE_CLASS: validate_state_class("total_increasing"),
+    },
+    "filter_used_cadr": {
+        CONF_UNIT_OF_MEASUREMENT: "m³",
+        CONF_ACCURACY_DECIMALS: 0,
+        CONF_ICON: "mdi:air-filter",
+        CONF_ENTITY_CATEGORY: ENTITY_CATEGORY_DIAGNOSTIC,
+        CONF_STATE_CLASS: validate_state_class("total_increasing"),
     },
 }
 

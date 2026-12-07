@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 
+#include "filter_tracker.h"
 #include "levoit_platform.h"
 #include "lv600s_controls.h"
 #include "levoit_state.h"
@@ -346,13 +347,20 @@ class LevoitDevice {
   void set_filter_percent(uint8_t percent) {
     if (percent > 100)
       percent = 100;
-    float months;
-    if (!this->state_.get_number(NumberType::FILTER_LIFETIME_MONTHS, months) || months <= 0.0f)
+    float months = static_cast<float>(filter_slots_[active_filter_slot_].lifetime_months);
+    float state_months = 0.0f;
+    if (this->state_.get_number(NumberType::FILTER_LIFETIME_MONTHS, state_months) && state_months > 0.0f)
+      months = state_months;
+    if (months <= 0.0f)
       return;
     const uint64_t capacity = (uint64_t) 30 * 24 * 3600 * (uint32_t) months;  // seconds at full CADR
     this->set_filter_seconds((uint32_t)((capacity * (100 - percent) + 99) / 100));
     this->publish_filter_stats_now();
   }
+  void select_filter_slot(uint8_t slot);
+  uint8_t get_active_filter_slot() const { return active_filter_slot_; }
+  void set_filter_life_percent(float pct);
+  void reset_active_filter_stats();
   void sendCommand(CommandType commandType);
   void process_message(uint8_t *msg, int len);
   void track_cadr_usage();  // Track CADR and runtime based on fan state
@@ -365,6 +373,7 @@ class LevoitDevice {
   static constexpr const char *PREF_TOTAL_RUNTIME = "levoit_runtime";
   // The counter before #162, cubic metres; read once to seed the seconds.
   static constexpr const char *PREF_USED_CADR = "levoit_used_cadr";
+  static constexpr const char *PREF_ACTIVE_FILTER_SLOT = "levoit_filter_slot";
   // Vital Pet Pro auto clean: mode, minute of the day, % of filter, the filter
   // wear at the last clean, and the run the schedule last fired for.
   static constexpr const char *PREF_AUTO_CLEAN_MODE = "levoit_ac_mode";
@@ -475,8 +484,10 @@ class LevoitDevice {
   uint16_t dry_remaining_{0};
 
   // Internal tracked values (persisted through the platform)
-  uint32_t filter_seconds_{0};  // speed-weighted seconds of wear
-  uint32_t total_runtime_{0};   // minutes the fan was on
+  uint8_t active_filter_slot_{0};
+  FilterSlotStats filter_slots_[FILTER_SLOT_COUNT]{};
+  uint32_t filter_seconds_{0};  // speed-weighted seconds of wear (mirrors active slot)
+  uint32_t total_runtime_{0};   // minutes the fan was on (mirrors active slot)
   // Wear below one second, in ms × m³/h; not persisted, a reboot loses under
   // a second. uint64 so a long gap between ticks cannot overflow it.
   uint64_t filter_carry_{0};

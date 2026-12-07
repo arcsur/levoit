@@ -179,6 +179,14 @@ sensor:
     levoit: dev
     name: "mist_level"
     type: mist_level
+  - platform: levoit
+    levoit: dev
+    name: "filter_runtime_hours"
+    type: filter_runtime_hours
+  - platform: levoit
+    levoit: dev
+    name: "filter_used_cadr"
+    type: filter_used_cadr
 
 binary_sensor:
   - platform: levoit
@@ -287,6 +295,10 @@ select:
     levoit: dev
     name: "quiet_trigger"
     type: quiet_trigger
+  - platform: levoit
+    levoit: dev
+    name: "filter_type"
+    type: filter_type
 
 number:
   - platform: levoit
@@ -373,6 +385,10 @@ number:
     levoit: dev
     name: "quiet_end"
     type: quiet_end
+  - platform: levoit
+    levoit: dev
+    name: "filter_life_override"
+    type: filter_life_override
 
 text_sensor:
   - platform: levoit

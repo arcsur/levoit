@@ -13,7 +13,11 @@ namespace esphome
     void LevoitSensor::setup() {
       switch (this->type_) {
         case SensorType::FILTER_LIFE_LEFT:
+        case SensorType::FILTER_RUNTIME_HOURS:
           this->set_accuracy_decimals(1);
+          break;
+        case SensorType::FILTER_USED_CADR:
+          this->set_accuracy_decimals(0);
           break;
         default:
           break;

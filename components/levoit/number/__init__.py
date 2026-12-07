@@ -50,6 +50,7 @@ TYPE_MAP = {
     "quiet_start": NumberType.QUIET_START,
     "quiet_end": NumberType.QUIET_END,
     "auto_clean_after": NumberType.AUTO_CLEAN_AFTER,
+    "filter_life_override": NumberType.FILTER_LIFE_OVERRIDE,
 }
 
 # (min_value, max_value, step, extra_props)
@@ -135,6 +136,12 @@ TYPE_RANGE = {
     # Vital Pet Pro: Auto clean runs once this % of the filter is used
     "auto_clean_after": (5.0, 50.0, 5.0, {
         CONF_ICON: "mdi:broom",
+        CONF_UNIT_OF_MEASUREMENT: "%",
+        CONF_ENTITY_CATEGORY: ENTITY_CATEGORY_CONFIG,
+    }),
+    # Active filter slot remaining life % override
+    "filter_life_override": (0.0, 100.0, 1.0, {
+        CONF_ICON: "mdi:air-filter",
         CONF_UNIT_OF_MEASUREMENT: "%",
         CONF_ENTITY_CATEGORY: ENTITY_CATEGORY_CONFIG,
     }),
