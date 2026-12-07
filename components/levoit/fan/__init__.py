@@ -13,7 +13,7 @@ LevoitFan = levoit_ns.class_("LevoitFan", cg.Component, fan.Fan)
 
 CONFIG_SCHEMA = (
     fan.fan_schema(LevoitFan)
-    .extend({cv.Required(CONF_LEVOIT_ID): cv.use_id(Levoit)})
+    .extend({cv.GenerateID(CONF_LEVOIT_ID): cv.use_id(Levoit)})
     .extend(cv.COMPONENT_SCHEMA)
 )
 

@@ -60,7 +60,7 @@ TYPE_PROPS = {
 
 CONFIG_SCHEMA = binary_sensor.binary_sensor_schema(LevoitBinarySensor).extend(
     {
-        cv.Required(CONF_LEVOIT_ID): cv.use_id(Levoit),
+        cv.GenerateID(CONF_LEVOIT_ID): cv.use_id(Levoit),
         cv.Required(CONF_TYPE): cv.one_of(*TYPE_MAP.keys(), lower=True),
     }
 )

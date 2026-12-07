@@ -23,7 +23,7 @@ TYPE_PROPS = {
 
 CONFIG_SCHEMA = button.button_schema(LevoitButton).extend(
     {
-        cv.Required(CONF_LEVOIT_ID): cv.use_id(Levoit),
+        cv.GenerateID(CONF_LEVOIT_ID): cv.use_id(Levoit),
         cv.Required(CONF_TYPE): cv.one_of(*TYPE_MAP.keys(), lower=True),
     }
 )

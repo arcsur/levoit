@@ -18,12 +18,12 @@ CONFIG_SCHEMA = cv.typed_schema(
     {
         TYPE_SPROUT: light.light_schema(LevoitSproutLight, LightType.BRIGHTNESS_ONLY).extend(
             {
-                cv.Required(CONF_LEVOIT_ID): cv.use_id(Levoit),
+                cv.GenerateID(CONF_LEVOIT_ID): cv.use_id(Levoit),
             }
         ),
         TYPE_NIGHTLIGHT: light.light_schema(LevoitNightlight, LightType.RGB).extend(
             {
-                cv.Required(CONF_LEVOIT_ID): cv.use_id(Levoit),
+                cv.GenerateID(CONF_LEVOIT_ID): cv.use_id(Levoit),
             }
         ),
     },

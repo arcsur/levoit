@@ -23,7 +23,7 @@ SETTING_PROPS = {
 
 CONFIG_SCHEMA = datetime.time_schema(LevoitTime).extend(
     {
-        cv.Required(CONF_LEVOIT_ID): cv.use_id(Levoit),
+        cv.GenerateID(CONF_LEVOIT_ID): cv.use_id(Levoit),
         cv.Required(CONF_SETTING): cv.one_of(*SETTINGS, lower=True),
     }
 ).extend(cv.COMPONENT_SCHEMA)

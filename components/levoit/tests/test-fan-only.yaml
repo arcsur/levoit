@@ -32,11 +32,8 @@ uart:
     baud_rate: 115200
 
 levoit:
-  id: dev
   model: CORE200S
-  uart_id: uart_mcu
 
 fan:
   - platform: levoit
-    levoit: dev
     name: "Fan"
