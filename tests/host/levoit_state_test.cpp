@@ -44,10 +44,12 @@ static void test_slots() {
   CHECK(s.get_number(NumberType::TIMER, f) && f == 30);
   CHECK(s.set_sensor(SensorType::PM25, 12));
   CHECK(s.get_sensor(SensorType::PM25, f) && f == 12);
-  // NaN never compares equal, so a NaN sensor publishes each time, as the
-  // entity compare did before.
-  CHECK(s.set_sensor(SensorType::AQI, NAN));
-  CHECK(s.set_sensor(SensorType::AQI, NAN));
+  // NaN deduplicates in StateSlot: 12 -> NAN -> NAN (unchanged) -> 5
+  CHECK(s.set_sensor(SensorType::PM25, NAN));
+  CHECK(!s.set_sensor(SensorType::PM25, NAN));
+  CHECK(s.get_sensor(SensorType::PM25, f) && std::isnan(f));
+  CHECK(s.set_sensor(SensorType::PM25, 5));
+  CHECK(s.get_sensor(SensorType::PM25, f) && f == 5);
 
   uint32_t u = 0;
   CHECK(s.set_select(SelectType::FAN_OPERATING_MODE_SELECT, 2));

@@ -3,6 +3,7 @@
 #include "tlv.h" // <- TLV extraction
 #include "types.h"
 #include "decoder_helpers.h"
+#include <limits>
 #include <vector>
 #include <string>
 
@@ -10,6 +11,23 @@ namespace levoit
 {
 
     static const char *const TAG_CORE = "levoit.core";
+
+    static void publish_core_pm25_(LevoitDevice *self, uint16_t pm25_raw)
+    {
+      if (pm25_raw == 0xFFFF)
+      {
+        ESP_LOGV(TAG_CORE, "PM2.5 sensor unavailable (0xFFFF)");
+        self->publish_sensor(SensorType::PM25, std::numeric_limits<float>::quiet_NaN());
+      }
+      else if (pm25_raw <= 1000)
+      {
+        self->publish_sensor(SensorType::PM25, static_cast<float>(pm25_raw));
+      }
+      else
+      {
+        ESP_LOGW(TAG_CORE, "PM2.5 raw value %u out of range, skipping publish", pm25_raw);
+      }
+    }
 
     void decode_core_timer(LevoitDevice *self,
                            ModelType model,
@@ -123,7 +141,6 @@ namespace levoit
         bool display_on     = payload[8] != 0;
         uint8_t aqi         = payload[11];
         uint16_t pm25_raw   = (uint16_t)((payload[13] << 8) | payload[12]);
-        float pm25          = static_cast<float>(pm25_raw);
         bool child_lock     = payload[14] != 0;
         uint8_t fan_auto_mode = payload[15];
         uint16_t efficency_area = (uint16_t)((payload[17] << 8) | payload[16]);
@@ -135,10 +152,7 @@ namespace levoit
         self->publish_switch(SwitchType::DISPLAY, display_on);
         self->publish_switch(SwitchType::LIGHT_DETECT, light_detect);
         self->publish_sensor(SensorType::AQI, (unsigned)aqi);
-        if (pm25_raw <= 1000)
-          self->publish_sensor(SensorType::PM25, pm25);
-        else
-          ESP_LOGW(TAG_CORE, "PM2.5 raw value %u out of range, skipping publish", pm25_raw);
+        publish_core_pm25_(self, pm25_raw);
         self->publish_select(SelectType::AUTO_MODE, fan_auto_mode);
         self->publish_number(NumberType::EFFICIENCY_ROOM_SIZE, efficency_area_m2);
 
@@ -153,7 +167,6 @@ namespace levoit
 
       uint8_t aqi = payload[10];
       uint16_t pm25_raw = (payload[12] << 8) | payload[11];
-      float pm25 = static_cast<float>(pm25_raw);
       bool child_lock = payload[13] != 0;
       uint8_t fan_auto_mode = payload[14];
       uint16_t efficency_area = (payload[16] << 8) | payload[15];
@@ -163,7 +176,10 @@ namespace levoit
       if (model == ModelType::CORE300S)
       {
         display_on = payload[6] != 0;
-        fan_speed = payload[5];
+        // In auto and sleep, [5] holds the last manual speed while [8] carries
+        // the actual running speed (0 = sleep/auto-low, 1-3 = speed, 0xFF = off).
+        fan_speed = ((fan_mode == 1 || fan_mode == 2) && power && payload[8] != 0xFF) ? payload[8] : payload[5];
+        self->set_selected_speed(payload[5]);
       }
       else if (model == ModelType::CORE400S)
       {
@@ -176,10 +192,7 @@ namespace levoit
       self->publish_switch(SwitchType::CHILD_LOCK, child_lock);
       self->publish_switch(SwitchType::DISPLAY, display_on);
       self->publish_sensor(SensorType::AQI, (unsigned)aqi);
-      if (pm25_raw <= 1000)
-        self->publish_sensor(SensorType::PM25, pm25);
-      else
-        ESP_LOGW(TAG_CORE, "PM2.5 raw value %u out of range, skipping publish", pm25_raw);
+      publish_core_pm25_(self, pm25_raw);
       self->publish_select(SelectType::AUTO_MODE, fan_auto_mode);
       self->publish_number(NumberType::EFFICIENCY_ROOM_SIZE, efficency_area_m2);
 
@@ -222,7 +235,6 @@ namespace levoit
       bool display_on = payload[8] != 0 && power && fan_mode != 1;
       uint8_t aqi = payload[11];
       uint16_t pm25_raw = (payload[13] << 8) | payload[12];
-      float pm25 = static_cast<float>(pm25_raw);
       bool child_lock = payload[14] != 0;
       uint8_t fan_auto_mode = payload[15];
       uint16_t efficency_area = (payload[17] << 8) | payload[16];
@@ -235,10 +247,7 @@ namespace levoit
       self->publish_switch(SwitchType::CHILD_LOCK, child_lock);
       self->publish_switch(SwitchType::DISPLAY, display_on);
       self->publish_sensor(SensorType::AQI, (unsigned)aqi);
-      if (pm25_raw <= 1000)
-        self->publish_sensor(SensorType::PM25, pm25);
-      else
-        ESP_LOGW(TAG_CORE, "PM2.5 raw value %u out of range, skipping publish", pm25_raw);
+      publish_core_pm25_(self, pm25_raw);
       self->publish_select(SelectType::AUTO_MODE, fan_auto_mode);
       self->publish_number(NumberType::EFFICIENCY_ROOM_SIZE, efficency_area_m2);
 

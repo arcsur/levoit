@@ -5,6 +5,7 @@
 #include "esphome/core/util.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <string>
 
@@ -163,8 +164,12 @@ namespace esphome
             auto *se = sensors_[st_idx_(type)];
             if (!se)
                 return;
-            if (se->has_state() && se->state == value)
+            if (std::isnan(value)) {
+                if (!se->has_state() || std::isnan(se->state))
+                    return;
+            } else if (se->has_state() && se->state == value) {
                 return;
+            }
             se->publish_state(value);
 #else
             (void) type;

@@ -130,6 +130,7 @@ struct FakeHost : LevoitHost {
   std::map<SwitchType, bool> switches;
   std::map<NumberType, float> numbers;
   std::map<SensorType, float> sensors;
+  std::map<SensorType, int> sensor_reports;
   std::map<SelectType, uint32_t> selects;
   std::map<TextSensorType, std::string> texts;
   std::map<BinarySensorType, bool> binaries;
@@ -140,7 +141,7 @@ struct FakeHost : LevoitHost {
 
   void switch_changed(SwitchType t, bool v) override { switches[t] = v; }
   void number_changed(NumberType t, float v) override { numbers[t] = v; }
-  void sensor_changed(SensorType t, float v) override { sensors[t] = v; }
+  void sensor_changed(SensorType t, float v) override { sensors[t] = v; sensor_reports[t]++; }
   void select_changed(SelectType t, uint32_t v) override { selects[t] = v; }
   void text_changed(TextSensorType t, const std::string &v) override { texts[t] = v; }
   void binary_changed(BinarySensorType t, bool v) override { binaries[t] = v; }
@@ -2286,6 +2287,64 @@ static void test_multi_filter_slots() {
   CHECK(near(reboot_host.sensors[SensorType::FILTER_LIFE_LEFT], 4.0f, 0.2f));
 }
 
+static void test_core300s_18byte_auto_speed_and_pm25_ffff() {
+  auto status_30_40 = [](uint8_t seq, uint8_t power, uint8_t mode, uint8_t manual_spd,
+                        uint8_t running_spd, uint8_t aqi, uint16_t pm25) {
+    Bytes p(18, 0);
+    p[0] = 11;
+    p[1] = 0;
+    p[2] = 2;
+    p[3] = power;
+    p[4] = mode;
+    p[5] = manual_spd;
+    p[6] = power ? 1 : 0;
+    p[7] = power ? 0x64 : 0x00;
+    p[8] = running_spd;
+    p[10] = aqi;
+    p[11] = static_cast<uint8_t>(pm25 & 0xFF);
+    p[12] = static_cast<uint8_t>((pm25 >> 8) & 0xFF);
+    return build_levoit_message({0x01, 0x30, 0x40}, p, seq, 0x22);
+  };
+
+  Rig rig("CORE300S");
+  rig.device.begin();
+  // Manual speed 3, PM2.5 = 5
+  rig.feed(status_30_40(1, 1, 0, 3, 3, 1, 5), 1000);
+  CHECK(rig.host.fan_speed == 3);
+  CHECK(rig.device.calculate_current_cadr_per_hour() == 214);
+  CHECK(rig.host.sensors[SensorType::PM25] == 5.0f);
+  const int pm_reports_after_5 = rig.host.sensor_reports[SensorType::PM25];
+
+  // Auto mode: payload[5]=3 (manual preset kept), payload[8]=0 (running at auto-low/sleep speed)
+  rig.feed(status_30_40(2, 1, 2, 3, 0, 1, 5), 2000);
+  CHECK(rig.host.fan_mode == 2);
+  CHECK(rig.host.fan_speed == 0);
+  CHECK(rig.device.state().fan.manual_speed() == 3);
+  CHECK(rig.device.calculate_current_cadr_per_hour() == 0);
+
+  // Auto mode ramps up to running speed 2 while payload[5] stays 3
+  rig.feed(status_30_40(3, 1, 2, 3, 2, 2, 35), 3000);
+  CHECK(rig.host.fan_mode == 2);
+  CHECK(rig.host.fan_speed == 2);
+  CHECK(rig.device.state().fan.manual_speed() == 3);
+  CHECK(rig.device.calculate_current_cadr_per_hour() == 142);
+  CHECK(rig.host.sensors[SensorType::PM25] == 35.0f);
+  CHECK(rig.host.sensor_reports[SensorType::PM25] == pm_reports_after_5 + 1);
+
+  // Power off: running_spd = 0xFF keeps manual speed 3, PM2.5 = 0xFFFF publishes NAN once
+  rig.feed(status_30_40(4, 0, 2, 3, 0xFF, 1, 0xFFFF), 4000);
+  CHECK(rig.host.fan_power == 0);
+  CHECK(rig.host.fan_speed == 3);
+  CHECK(std::isnan(rig.host.sensors[SensorType::PM25]));
+  const int pm_reports_at_nan = rig.host.sensor_reports[SensorType::PM25];
+  CHECK(pm_reports_at_nan == pm_reports_after_5 + 2);
+
+  // Another frame with changed AQI (so payload hash changes) and PM2.5 still 0xFFFF -> no extra publish
+  rig.feed(status_30_40(5, 0, 2, 3, 0xFF, 2, 0xFFFF), 5000);
+  CHECK(std::isnan(rig.host.sensors[SensorType::PM25]));
+  CHECK(rig.host.sensor_reports[SensorType::PM25] == pm_reports_at_nan);
+}
+
 int main() {
   test_superior_capture();
   test_superior_dry_controls_capture();
@@ -2322,6 +2381,7 @@ int main() {
   test_vitalpetpro_timer();
   test_vitalpetpro_auto_clean();
   test_multi_filter_slots();
+  test_core300s_18byte_auto_speed_and_pm25_ffff();
   if (failures == 0)
     std::printf("levoit device core: all checks passed\n");
   return failures == 0 ? 0 : 1;

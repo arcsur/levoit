@@ -14,9 +14,11 @@
 // command was sent and the MCU has not answered yet, the same way an ESPHome
 // entity publishes optimistically before the report comes back.
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <type_traits>
 
 #include "types.h"
 
@@ -42,7 +44,13 @@ template<typename T> struct StateSlot {
   bool known{false};
   // Stores v; true when the slot was unknown or held a different value.
   bool set(const T &v) {
-    const bool changed = !known || !(value == v);
+    bool same = false;
+    if constexpr (std::is_floating_point_v<T>) {
+      same = (std::isnan(value) && std::isnan(v)) || (value == v);
+    } else {
+      same = (value == v);
+    }
+    const bool changed = !known || !same;
     value = v;
     known = true;
     return changed;
